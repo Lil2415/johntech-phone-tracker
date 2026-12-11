@@ -71,21 +71,6 @@
       padding: 10px 0;
       font-size: 14px;
     }
-    #geofencePanel label {
-  display: block;
-  margin-top: 8px;
-  font-size: 14px;
-  font-weight: bold;
-}
-
-.fence-item {
-  padding: 12px 0;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-.fence-item button {
-  margin-top: 8px;
-}
     .hidden { display: none; }
   </style>
 </head>
@@ -103,31 +88,10 @@
     <input id="email" type="email" placeholder="Email address">
     <input id="password" type="password" placeholder="Password">
     <button class="primary" id="loginBtn">Login</button>
-  <button class="secondary" id="registerBtn">Create Account</button>
-  <button class="secondary" id="resetPasswordBtn">Forgot Password?</button>
+    <button class="secondary" id="registerBtn">Create Account</button>
     <p id="authMessage"></p>
   </section>
 
-  <section class="panel hidden" id="geofencePanel">
-  <h2>My Geofences</h2>
-  <p class="muted">
-    Create a boundary around your current location. Tracking must be active
-    for entry and exit checks.
-  </p>
-
-  <input id="fenceName" type="text"
-         placeholder="e.g. My Home">
-
-  <label for="fenceRadius">Boundary radius (metres)</label>
-  <input id="fenceRadius" type="number"
-         min="50" max="5000" value="200">
-
-  <button class="primary" id="addFenceBtn">
-    Save Current Location as Geofence
-  </button>
-
-  <div id="geofenceList">No geofences loaded.</div>
-</section>
   <section class="panel hidden" id="trackerPanel">
     <h2>Tracking Dashboard</h2>
     <p>Signed in as: <strong id="userEmail"></strong></p>
@@ -144,31 +108,8 @@
   <section class="panel hidden" id="mapPanel">
     <h2>My Current Location</h2>
     <div id="map"></div>
-<p id="coordinates" class="muted">Location not yet available.</p>
-
-<div class="location-item">
-  <strong>Detected Address</strong>
-  <p id="exactAddress">Waiting for location...</p>
-</div>
-
-<div class="location-item">
-  <strong>House / Apartment / Room</strong>
-  <p id="roomAddress">Not registered</p>
-</div>
-
-<div class="location-item">
-  <strong>GPS Accuracy</strong>
-  <p id="gpsAccuracy">Not available</p>
-</div>
-
-<input id="buildingName" placeholder="Building / Estate name">
-<input id="houseNumber" placeholder="House / Apartment number">
-<input id="floorNumber" placeholder="Floor number">
-<input id="roomNumber" placeholder="Room number">
-
-<button class="primary" id="saveRoomBtn">
-  Save Location Details
-</button>  </section>
+    <p id="coordinates" class="muted">Location not yet available.</p>
+  </section>
 
   <section class="panel hidden" id="historyPanel">
     <h2>Location History</h2>
@@ -184,34 +125,22 @@
 
   import {
     getAuth, createUserWithEmailAndPassword,
-  signInWithEmailAndPassword, onAuthStateChanged, signOut,
-  sendPasswordResetEmail
+    signInWithEmailAndPassword, onAuthStateChanged, signOut
   } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
- 
-import {
-  getFirestore,
-  collection,
-  addDoc,
-  getDocs,
-  getDoc,
-  query,
-  orderBy,
-  limit,
-  serverTimestamp,
-  deleteDoc,
-  doc,
-  setDoc
-} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+  import {
+    getFirestore, collection, addDoc, getDocs,
+    query, orderBy, limit, serverTimestamp
+  } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
   // Replace these example values with your Firebase web app configuration.
   const firebaseConfig = {
-    apiKey: "AIzaSyC7I4YCsDsox3UHpYTtv3bvn826QAI1nHY",
-    authDomain: "johntech-phone-tracker.firebaseapp.com",
-    projectId: "johntech-phone-tracker",
-    storageBucket: "johntech-phone-tracker.firebasestorage.app",
-    messagingSenderId: "941045919899",
-    appId: "1:941045919899:web:a0f8e17700921844a8963e",
-    measurementId: "G-DZ1KXFFLYW"
+    apiKey: "PASTE_YOUR_API_KEY",
+    authDomain: "PASTE_YOUR_AUTH_DOMAIN",
+    projectId: "PASTE_YOUR_PROJECT_ID",
+    storageBucket: "PASTE_YOUR_STORAGE_BUCKET",
+    messagingSenderId: "PASTE_YOUR_MESSAGING_SENDER_ID",
+    appId: "PASTE_YOUR_APP_ID"
   };
 
   const app = initializeApp(firebaseConfig);
@@ -223,13 +152,7 @@ import {
   let marker;
   let watchId = null;
   let lastSavedAt = 0;
-  let latestPosition = null;;
 
-  let lastAddressLookup = 0; let lastAddressPosition = null;
-  let geofences = [];
-  let fenceCircles = [];
-  let fenceStates = {};
-  
   function showMessage(message, isError = false) {
     $("authMessage").textContent = message;
     $("authMessage").style.color = isError ? "#bd3030" : "#16834a";
@@ -255,23 +178,10 @@ import {
       showMessage("Account created successfully.");
     } catch (error) {
       showMessage(error.message, true);
+    }
+  });
 
-      $("resetPasswordBtn").addEventListener("click", async () => {
-  const email = $("email").value.trim();
-
-  if (!email) {
-    showMessage("Enter your registered email address first.", true);
-    return;
-  }
-
-  try {
-    await sendPasswordResetEmail(auth, email);
-    showMessage("Password reset email sent. Check your inbox and spam folder.");
-  } catch (error) {
-    showMessage(error.message, true);
-  }
-});
-$("loginBtn").addEventListener("click", async () => {
+  $("loginBtn").addEventListener("click", async () => {
     try {
       const email = $("email").value.trim();
       const password = $("password").value;
@@ -289,20 +199,13 @@ $("loginBtn").addEventListener("click", async () => {
     $("mapPanel").classList.toggle("hidden", !signedIn);
     $("historyPanel").classList.toggle("hidden", !signedIn);
 
-    $("geofencePanel").classList.toggle("hidden", !signedIn);
-
-if (user) {
-  loadGeofences();
-}
-
-   if (user) {
-  $("userEmail").textContent = user.email;
-  showMap();
-  loadHistory();
-  loadLocationProfile();
-} else {
-  stopTracking();
-}
+    if (user) {
+      $("userEmail").textContent = user.email;
+      showMap();
+      loadHistory();
+    } else {
+      stopTracking();
+    }
   });
 
   $("startBtn").addEventListener("click", () => {
@@ -321,13 +224,6 @@ if (user) {
         const longitude = position.coords.longitude;
         const accuracy = position.coords.accuracy;
 
-        latestPosition = {
-  latitude,
-  longitude
-};
-
-checkGeofences(latitude, longitude);
-
         showMap();
         map.setView([latitude, longitude], 16);
 
@@ -342,74 +238,37 @@ checkGeofences(latitude, longitude);
         $("coordinates").textContent =
           `Latitude: ${latitude.toFixed(6)} | Longitude: ${longitude.toFixed(6)} | Accuracy: ${Math.round(accuracy)} metres`;
 
-        $("gpsAccuracy").textContent =
-  `Approximately ${Math.round(accuracy)} metres`;
+        $("status").textContent = "Tracking active";
 
-
-async function getExactAddress(latitude, longitude) {
-  const now = Date.now();
-
-  if (now - lastAddressLookup < 30000) return;
-
-  if (lastAddressPosition) {
-    const moved = distanceMetres(
-      latitude,
-      longitude,
-      lastAddressPosition.latitude,
-      lastAddressPosition.longitude
-    );
-
-    if (moved < 50) return;
-  }
-
-  lastAddressLookup = now;
-  lastAddressPosition = { latitude, longitude };
-
-  $("exactAddress").textContent = "Identifying nearby address...";
-
-  try {
-    const url =
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`;
-
-    const response = await fetch(url);
-
-    if (!response.ok) {
-      throw new Error("Address service unavailable");
-    }
-
-    const data = await response.json();
-    const a = data.address || {};
-
-    const parts = [
-      a.house_number,
-      a.road,
-      a.neighbourhood || a.suburb,
-      a.city || a.town || a.village,
-      a.county,
-      a.state,
-      a.country
-    ].filter(Boolean);
-
-    $("exactAddress").textContent =
-      parts.length ? parts.join(", ") :
-      data.display_name || "No mapped address found.";
-
-  } catch (error) {
-    $("exactAddress").textContent =
-      "Address lookup unavailable. GPS coordinates remain available.";
-  }
-}
-
+        // Save a location at most once every 15 seconds.
+        const now = Date.now();
+        if (now - lastSavedAt >= 15000 && auth.currentUser) {
+          lastSavedAt = now;
+          try {
+            await addDoc(
+              collection(db, "users", auth.currentUser.uid, "locations"),
+              {
+                latitude,
+                longitude,
+                accuracy,
+                recordedAt: serverTimestamp()
+              }
+            );
+            loadHistory();
+          } catch (error) {
+            $("status").textContent = "Location received, but saving failed: " + error.message;
+          }
+        }
       },
       error => {
         $("status").textContent = "Location error: " + error.message;
         stopTracking();
       },
       {
-  enableHighAccuracy: true,
-  maximumAge: 0,
-  timeout: 30000
-}
+        enableHighAccuracy: true,
+        maximumAge: 5000,
+        timeout: 20000
+      }
     );
   });
 
@@ -465,242 +324,6 @@ async function getExactAddress(latitude, longitude) {
   }
 
   $("historyBtn").addEventListener("click", loadHistory);
-
-  
-// Calculate distance between two GPS coordinates in metres.
-function distanceMetres(lat1, lon1, lat2, lon2) {
-  const earthRadius = 6371000;
-  const toRad = degrees => degrees * Math.PI / 180;
-
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) *
-    Math.cos(toRad(lat2)) *
-    Math.sin(dLon / 2) ** 2;
-
-  return earthRadius * 2 *
-    Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-// Load the user's private geofences.
-async function loadGeofences() {
-  if (!auth.currentUser) return;
-
-  try {
-    const ref = collection(
-      db, "users", auth.currentUser.uid, "geofences"
-    );
-
-    const snapshot = await getDocs(ref);
-
-    geofences = snapshot.docs.map(item => ({
-      id: item.id,
-      ...item.data()
-    }));
-
-    fenceStates = {};
-    drawGeofences();
-    renderGeofences();
-  } catch (error) {
-    $("geofenceList").textContent =
-      "Could not load geofences: " + error.message;
-  }
-}
-
-// Draw the boundaries on the map.
-function drawGeofences() {
-  if (!map) return;
-
-  fenceCircles.forEach(circle => map.removeLayer(circle));
-  fenceCircles = [];
-
-  geofences.filter(fence => fence.active).forEach(fence => {
-    const circle = L.circle(
-      [fence.latitude, fence.longitude],
-      {
-        radius: fence.radius,
-        color: "#1473e6",
-        fillOpacity: 0.12
-      }
-    ).addTo(map);
-
-    circle.bindPopup(
-      `${fence.name} — ${fence.radius} metres`
-    );
-
-    fenceCircles.push(circle);
-  });
-}
-
-// Display saved boundaries.
-function renderGeofences() {
-  const list = $("geofenceList");
-  list.replaceChildren();
-
-  if (!geofences.length) {
-    list.textContent = "No geofences saved yet.";
-    return;
-  }
-
-  geofences.forEach(fence => {
-    const item = document.createElement("div");
-    item.className = "fence-item";
-
-    const title = document.createElement("strong");
-    title.textContent = fence.name;
-
-    const details = document.createElement("p");
-    details.textContent =
-      `${fence.radius} metres · ` +
-      (fence.active ? "Active" : "Inactive");
-
-    const remove = document.createElement("button");
-    remove.className = "danger";
-    remove.textContent = "Delete";
-    remove.addEventListener("click", async () => {
-      if (!confirm(`Delete ${fence.name}?`)) return;
-
-      try {
-        await deleteDoc(doc(
-          db, "users", auth.currentUser.uid,
-          "geofences", fence.id
-        ));
-
-        await loadGeofences();
-      } catch (error) {
-        alert("Could not delete geofence: " + error.message);
-      }
-    });
-
-    item.append(title, details, remove);
-    list.appendChild(item);
-  });
-}
-
-// Save the phone's current location as a boundary.
-$("addFenceBtn").addEventListener("click", async () => {
-  if (!auth.currentUser) return;
-
-  if (!latestPosition) {
-    alert("Start Tracking first so your current location is available.");
-    return;
-  }
-
-  const name = $("fenceName").value.trim();
-  const radius = Number($("fenceRadius").value);
-
-  if (!name) {
-    alert("Enter a name for your geofence.");
-    return;
-  }
-
-  if (!Number.isFinite(radius) || radius < 50 || radius > 5000) {
-    alert("Radius must be between 50 and 5000 metres.");
-    return;
-  }
-
-  try {
-    const ref = collection(
-      db, "users", auth.currentUser.uid, "geofences"
-    );
-
-    await addDoc(ref, {
-      name,
-      latitude: latestPosition.latitude,
-      longitude: latestPosition.longitude,
-      radius,
-      active: true,
-      createdAt: serverTimestamp()
-    });
-
-    $("fenceName").value = "";
-    await loadGeofences();
-
-    if ("Notification" in window &&
-        Notification.permission === "default") {
-      await Notification.requestPermission();
-    }
-
-    alert("Geofence saved successfully.");
-  } catch (error) {
-    alert("Could not save geofence: " + error.message);
-  }
-});
-
-// Check whether the phone has entered or left a boundary.
-function checkGeofences(latitude, longitude) {
-  geofences.filter(fence => fence.active).forEach(fence => {
-    const distance = distanceMetres(
-      latitude, longitude,
-      fence.latitude, fence.longitude
-    );
-
-    const inside = distance <= fence.radius;
-    const previous = fenceStates[fence.id];
-
-    if (previous === undefined) {
-      fenceStates[fence.id] = inside;
-      return;
-    }
-
-    if (inside !== previous) {
-      fenceStates[fence.id] = inside;
-
-      const message = inside
-        ? `Your phone entered ${fence.name}.`
-        : `Your phone left ${fence.name}.`;
-
-      $("status").textContent = message;
-
-      if ("Notification" in window &&
-          Notification.permission === "granted") {
-        new Notification("JohnTech Phone Tracker", {
-          body: message
-        });
-      }
-    }
-  });
-}
-
-  
-async function loadLocationProfile() {
-  if (!auth.currentUser) return;
-
-  try {
-    const profileRef = doc(
-      db,
-      "users",
-      auth.currentUser.uid,
-      "locationProfiles",
-      "current"
-    );
-
-    const snapshot = await getDoc(profileRef);
-
-    if (!snapshot.exists()) return;
-
-    const data = snapshot.data();
-
-    $("buildingName").value = data.buildingName || "";
-    $("houseNumber").value = data.houseNumber || "";
-    $("floorNumber").value = data.floorNumber || "";
-    $("roomNumber").value = data.roomNumber || "";
-
-    $("roomAddress").textContent = [
-      data.buildingName,
-      data.houseNumber,
-      data.floorNumber && "Floor " + data.floorNumber,
-      data.roomNumber && "Room " + data.roomNumber
-    ].filter(Boolean).join(", ") || "Not registered";
-
-  } catch (error) {
-    console.error("Profile loading failed:", error);
-  }
-}
-  
 </script>
 </body>
 </html>
