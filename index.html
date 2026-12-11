@@ -143,8 +143,31 @@
   <section class="panel hidden" id="mapPanel">
     <h2>My Current Location</h2>
     <div id="map"></div>
-    <p id="coordinates" class="muted">Location not yet available.</p>
-  </section>
+<p id="coordinates" class="muted">Location not yet available.</p>
+
+<div class="location-item">
+  <strong>Detected Address</strong>
+  <p id="exactAddress">Waiting for location...</p>
+</div>
+
+<div class="location-item">
+  <strong>House / Apartment / Room</strong>
+  <p id="roomAddress">Not registered</p>
+</div>
+
+<div class="location-item">
+  <strong>GPS Accuracy</strong>
+  <p id="gpsAccuracy">Not available</p>
+</div>
+
+<input id="buildingName" placeholder="Building / Estate name">
+<input id="houseNumber" placeholder="House / Apartment number">
+<input id="floorNumber" placeholder="Floor number">
+<input id="roomNumber" placeholder="Room number">
+
+<button class="primary" id="saveRoomBtn">
+  Save Location Details
+</button>  </section>
 
   <section class="panel hidden" id="historyPanel">
     <h2>Location History</h2>
@@ -176,6 +199,20 @@
   doc
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
+  import {
+  getFirestore,
+  collection,
+  addDoc,
+  getDocs,
+  query,
+  orderBy,
+  limit,
+  serverTimestamp,
+  deleteDoc,
+  doc,
+  setDoc
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+  
   // Replace these example values with your Firebase web app configuration.
   const firebaseConfig = {
     apiKey: "AIzaSyC7I4YCsDsox3UHpYTtv3bvn826QAI1nHY",
@@ -197,7 +234,7 @@
   let watchId = null;
   let lastSavedAt = 0;
 
-  let latestPosition = null;
+  let lastAddressLookup = 0; let lastAddressPosition = null;
   let geofences = [];
   let fenceCircles = [];
   let fenceStates = {};
@@ -300,37 +337,74 @@ checkGeofences(latitude, longitude);
         $("coordinates").textContent =
           `Latitude: ${latitude.toFixed(6)} | Longitude: ${longitude.toFixed(6)} | Accuracy: ${Math.round(accuracy)} metres`;
 
-        $("status").textContent = "Tracking active";
+        $("gpsAccuracy").textContent =
+  `Approximately ${Math.round(accuracy)} metres`;
 
-        // Save a location at most once every 15 seconds.
-        const now = Date.now();
-        if (now - lastSavedAt >= 15000 && auth.currentUser) {
-          lastSavedAt = now;
-          try {
-            await addDoc(
-              collection(db, "users", auth.currentUser.uid, "locations"),
-              {
-                latitude,
-                longitude,
-                accuracy,
-                recordedAt: serverTimestamp()
-              }
-            );
-            loadHistory();
-          } catch (error) {
-            $("status").textContent = "Location received, but saving failed: " + error.message;
-          }
-        }
+
+async function getExactAddress(latitude, longitude) {
+  const now = Date.now();
+
+  if (now - lastAddressLookup < 30000) return;
+
+  if (lastAddressPosition) {
+    const moved = distanceMetres(
+      latitude,
+      longitude,
+      lastAddressPosition.latitude,
+      lastAddressPosition.longitude
+    );
+
+    if (moved < 50) return;
+  }
+
+  lastAddressLookup = now;
+  lastAddressPosition = { latitude, longitude };
+
+  $("exactAddress").textContent = "Identifying nearby address...";
+
+  try {
+    const url =
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`;
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+      throw new Error("Address service unavailable");
+    }
+
+    const data = await response.json();
+    const a = data.address || {};
+
+    const parts = [
+      a.house_number,
+      a.road,
+      a.neighbourhood || a.suburb,
+      a.city || a.town || a.village,
+      a.county,
+      a.state,
+      a.country
+    ].filter(Boolean);
+
+    $("exactAddress").textContent =
+      parts.length ? parts.join(", ") :
+      data.display_name || "No mapped address found.";
+
+  } catch (error) {
+    $("exactAddress").textContent =
+      "Address lookup unavailable. GPS coordinates remain available.";
+  }
+}
+
       },
       error => {
         $("status").textContent = "Location error: " + error.message;
         stopTracking();
       },
       {
-        enableHighAccuracy: true,
-        maximumAge: 5000,
-        timeout: 20000
-      }
+  enableHighAccuracy: true,
+  maximumAge: 0,
+  timeout: 30000
+}
     );
   });
 
@@ -585,6 +659,43 @@ function checkGeofences(latitude, longitude) {
     }
   });
 }
+
+  
+async function loadLocationProfile() {
+  if (!auth.currentUser) return;
+
+  try {
+    const profileRef = doc(
+      db,
+      "users",
+      auth.currentUser.uid,
+      "locationProfiles",
+      "current"
+    );
+
+    const snapshot = await getDoc(profileRef);
+
+    if (!snapshot.exists()) return;
+
+    const data = snapshot.data();
+
+    $("buildingName").value = data.buildingName || "";
+    $("houseNumber").value = data.houseNumber || "";
+    $("floorNumber").value = data.floorNumber || "";
+    $("roomNumber").value = data.roomNumber || "";
+
+    $("roomAddress").textContent = [
+      data.buildingName,
+      data.houseNumber,
+      data.floorNumber && "Floor " + data.floorNumber,
+      data.roomNumber && "Room " + data.roomNumber
+    ].filter(Boolean).join(", ") || "Not registered";
+
+  } catch (error) {
+    console.error("Profile loading failed:", error);
+  }
+}
+  
 </script>
 </body>
 </html>
