@@ -97,7 +97,7 @@
 </header>
 
 <main>
-  <section class="panel hidden" id="historyPanel">
+  <section class="panel" id="authPanel">
     <h2>Account Login</h2>
     <p class="muted">Create your account or sign in to continue.</p>
     <input id="email" type="email" placeholder="Email address">
@@ -191,19 +191,7 @@
   collection,
   addDoc,
   getDocs,
-  query,
-  orderBy,
-  limit,
-  serverTimestamp,
-  deleteDoc,
-  doc
-} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-
-  import {
-  getFirestore,
-  collection,
-  addDoc,
-  getDocs,
+  getDoc,
   query,
   orderBy,
   limit,
@@ -211,6 +199,9 @@
   deleteDoc,
   doc,
   setDoc
+  
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
   
   // Replace these example values with your Firebase web app configuration.
@@ -291,13 +282,14 @@ if (user) {
   loadGeofences();
 }
 
-    if (user) {
-      $("userEmail").textContent = user.email;
-      showMap();
-      loadHistory();
-    } else {
-      stopTracking();
-    }
+   if (user) {
+  $("userEmail").textContent = user.email;
+  showMap();
+  loadHistory();
+  loadLocationProfile();
+} else {
+  stopTracking();
+}
   });
 
   $("startBtn").addEventListener("click", () => {
