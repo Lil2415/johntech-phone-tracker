@@ -1,0 +1,330 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#10243a">
+  <title>JohnTech Phone Tracker</title>
+
+  <link rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f1f5f9;
+      color: #172b3e;
+    }
+    header {
+      background: #10243a;
+      color: white;
+      padding: 20px;
+      text-align: center;
+    }
+    header h1 { margin: 0 0 6px; }
+    main {
+      max-width: 900px;
+      margin: 20px auto;
+      padding: 0 14px;
+    }
+    .panel {
+      background: white;
+      padding: 18px;
+      margin-bottom: 16px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px #00000012;
+    }
+    input {
+      width: 100%;
+      padding: 13px;
+      margin: 7px 0;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      font-size: 16px;
+    }
+    button {
+      border: 0;
+      border-radius: 7px;
+      padding: 12px 16px;
+      margin: 5px 4px 5px 0;
+      cursor: pointer;
+      font-size: 15px;
+      font-weight: bold;
+    }
+    .primary { background: #1473e6; color: white; }
+    .success { background: #16834a; color: white; }
+    .danger { background: #bd3030; color: white; }
+    .secondary { background: #e2e8f0; color: #172b3e; }
+    #map {
+      height: 380px;
+      width: 100%;
+      border-radius: 10px;
+      background: #e2e8f0;
+    }
+    #status { font-weight: bold; }
+    .muted { color: #64748b; font-size: 14px; }
+    .location-item {
+      border-bottom: 1px solid #e2e8f0;
+      padding: 10px 0;
+      font-size: 14px;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+
+<body>
+<header>
+  <h1>JohnTech Phone Tracker</h1>
+  <div>Personal Location Tracking System</div>
+</header>
+
+<main>
+  <section class="panel" id="authPanel">
+    <h2>Account Login</h2>
+    <p class="muted">Create your account or sign in to continue.</p>
+    <input id="email" type="email" placeholder="Email address">
+    <input id="password" type="password" placeholder="Password">
+    <button class="primary" id="loginBtn">Login</button>
+    <button class="secondary" id="registerBtn">Create Account</button>
+    <p id="authMessage"></p>
+  </section>
+
+  <section class="panel hidden" id="trackerPanel">
+    <h2>Tracking Dashboard</h2>
+    <p>Signed in as: <strong id="userEmail"></strong></p>
+    <p>Tracking status: <span id="status">Not tracking</span></p>
+    <button class="success" id="startBtn">Start Tracking</button>
+    <button class="danger" id="stopBtn">Stop Tracking</button>
+    <button class="secondary" id="historyBtn">Refresh History</button>
+    <button class="secondary" id="logoutBtn">Logout</button>
+    <p class="muted">
+      Tracking uses your phone's location permission. You can stop it at any time.
+    </p>
+  </section>
+
+  <section class="panel hidden" id="mapPanel">
+    <h2>My Current Location</h2>
+    <div id="map"></div>
+    <p id="coordinates" class="muted">Location not yet available.</p>
+  </section>
+
+  <section class="panel hidden" id="historyPanel">
+    <h2>Location History</h2>
+    <div id="historyList">No location records loaded.</div>
+  </section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script type="module">
+  import { initializeApp } from
+    "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+
+  import {
+    getAuth, createUserWithEmailAndPassword,
+    signInWithEmailAndPassword, onAuthStateChanged, signOut
+  } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+
+  import {
+    getFirestore, collection, addDoc, getDocs,
+    query, orderBy, limit, serverTimestamp
+  } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+  // Replace these example values with your Firebase web app configuration.
+  const firebaseConfig = {
+    apiKey: "AIzaSyC7I4YCsDsox3UHpYTtv3bvn826QAI1nHY",
+    authDomain: "johntech-phone-tracker.firebaseapp.com",
+    projectId: "johntech-phone-tracker",
+    storageBucket: "johntech-phone-tracker.firebasestorage.app",
+    messagingSenderId: "941045919899",
+    appId: "1:941045919899:web:a0f8e17700921844a8963e",
+    measurementId: "G-DZ1KXFFLYW"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+
+  const $ = id => document.getElementById(id);
+  let map;
+  let marker;
+  let watchId = null;
+  let lastSavedAt = 0;
+
+  function showMessage(message, isError = false) {
+    $("authMessage").textContent = message;
+    $("authMessage").style.color = isError ? "#bd3030" : "#16834a";
+  }
+
+  function showMap() {
+    if (map) {
+      setTimeout(() => map.invalidateSize(), 100);
+      return;
+    }
+
+    map = L.map("map").setView([-1.2864, 36.8172], 6);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+  }
+
+  $("registerBtn").addEventListener("click", async () => {
+    try {
+      const email = $("email").value.trim();
+      const password = $("password").value;
+      await createUserWithEmailAndPassword(auth, email, password);
+      showMessage("Account created successfully.");
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  });
+
+  $("loginBtn").addEventListener("click", async () => {
+    try {
+      const email = $("email").value.trim();
+      const password = $("password").value;
+      await signInWithEmailAndPassword(auth, email, password);
+      showMessage("Login successful.");
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  });
+
+  onAuthStateChanged(auth, user => {
+    const signedIn = !!user;
+    $("authPanel").classList.toggle("hidden", signedIn);
+    $("trackerPanel").classList.toggle("hidden", !signedIn);
+    $("mapPanel").classList.toggle("hidden", !signedIn);
+    $("historyPanel").classList.toggle("hidden", !signedIn);
+
+    if (user) {
+      $("userEmail").textContent = user.email;
+      showMap();
+      loadHistory();
+    } else {
+      stopTracking();
+    }
+  });
+
+  $("startBtn").addEventListener("click", () => {
+    if (!navigator.geolocation) {
+      $("status").textContent = "Location is not supported by this browser.";
+      return;
+    }
+
+    if (watchId !== null) return;
+
+    $("status").textContent = "Requesting location permission...";
+
+    watchId = navigator.geolocation.watchPosition(
+      async position => {
+        const latitude = position.coords.latitude;
+        const longitude = position.coords.longitude;
+        const accuracy = position.coords.accuracy;
+
+        showMap();
+        map.setView([latitude, longitude], 16);
+
+        if (marker) {
+          marker.setLatLng([latitude, longitude]);
+        } else {
+          marker = L.marker([latitude, longitude])
+            .addTo(map)
+            .bindPopup("Your phone's location");
+        }
+
+        $("coordinates").textContent =
+          `Latitude: ${latitude.toFixed(6)} | Longitude: ${longitude.toFixed(6)} | Accuracy: ${Math.round(accuracy)} metres`;
+
+        $("status").textContent = "Tracking active";
+
+        // Save a location at most once every 15 seconds.
+        const now = Date.now();
+        if (now - lastSavedAt >= 15000 && auth.currentUser) {
+          lastSavedAt = now;
+          try {
+            await addDoc(
+              collection(db, "users", auth.currentUser.uid, "locations"),
+              {
+                latitude,
+                longitude,
+                accuracy,
+                recordedAt: serverTimestamp()
+              }
+            );
+            loadHistory();
+          } catch (error) {
+            $("status").textContent = "Location received, but saving failed: " + error.message;
+          }
+        }
+      },
+      error => {
+        $("status").textContent = "Location error: " + error.message;
+        stopTracking();
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 5000,
+        timeout: 20000
+      }
+    );
+  });
+
+  function stopTracking() {
+    if (watchId !== null) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    }
+    if ($("status")) $("status").textContent = "Not tracking";
+  }
+
+  $("stopBtn").addEventListener("click", stopTracking);
+
+  $("logoutBtn").addEventListener("click", async () => {
+    stopTracking();
+    await signOut(auth);
+  });
+
+  async function loadHistory() {
+    if (!auth.currentUser) return;
+
+    try {
+      const locationsRef = collection(
+        db, "users", auth.currentUser.uid, "locations"
+      );
+      const recordsQuery = query(
+        locationsRef, orderBy("recordedAt", "desc"), limit(50)
+      );
+      const snapshot = await getDocs(recordsQuery);
+
+      $("historyList").innerHTML = "";
+
+      if (snapshot.empty) {
+        $("historyList").textContent = "No location history yet.";
+        return;
+      }
+
+      snapshot.forEach(doc => {
+        const data = doc.data();
+        const date = data.recordedAt
+          ? data.recordedAt.toDate().toLocaleString()
+          : "Saving time...";
+
+        const item = document.createElement("div");
+        item.className = "location-item";
+        item.textContent =
+          `${date} — ${data.latitude.toFixed(6)}, ${data.longitude.toFixed(6)}`;
+        $("historyList").appendChild(item);
+      });
+    } catch (error) {
+      $("historyList").textContent = "Could not load history: " + error.message;
+    }
+  }
+
+  $("historyBtn").addEventListener("click", loadHistory);
+</script>
+</body>
+</html>
