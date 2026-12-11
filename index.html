@@ -103,7 +103,8 @@
     <input id="email" type="email" placeholder="Email address">
     <input id="password" type="password" placeholder="Password">
     <button class="primary" id="loginBtn">Login</button>
-    <button class="secondary" id="registerBtn">Create Account</button>
+  <button class="secondary" id="registerBtn">Create Account</button>
+  <button class="secondary" id="resetPasswordBtn">Forgot Password?</button>
     <p id="authMessage"></p>
   </section>
 
@@ -183,7 +184,8 @@
 
   import {
     getAuth, createUserWithEmailAndPassword,
-    signInWithEmailAndPassword, onAuthStateChanged, signOut
+  signInWithEmailAndPassword, onAuthStateChanged, signOut,
+  sendPasswordResetEmail
   } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
  
 import {
@@ -253,10 +255,23 @@ import {
       showMessage("Account created successfully.");
     } catch (error) {
       showMessage(error.message, true);
-    }
-  });
 
-  $("loginBtn").addEventListener("click", async () => {
+      $("resetPasswordBtn").addEventListener("click", async () => {
+  const email = $("email").value.trim();
+
+  if (!email) {
+    showMessage("Enter your registered email address first.", true);
+    return;
+  }
+
+  try {
+    await sendPasswordResetEmail(auth, email);
+    showMessage("Password reset email sent. Check your inbox and spam folder.");
+  } catch (error) {
+    showMessage(error.message, true);
+  }
+});
+$("loginBtn").addEventListener("click", async () => {
     try {
       const email = $("email").value.trim();
       const password = $("password").value;
