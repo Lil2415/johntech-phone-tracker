@@ -71,6 +71,21 @@
       padding: 10px 0;
       font-size: 14px;
     }
+    #geofencePanel label {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.fence-item {
+  padding: 12px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.fence-item button {
+  margin-top: 8px;
+}
     .hidden { display: none; }
   </style>
 </head>
@@ -82,7 +97,7 @@
 </header>
 
 <main>
-  <section class="panel" id="authPanel">
+  <section class="panel hidden" id="historyPanel">
     <h2>Account Login</h2>
     <p class="muted">Create your account or sign in to continue.</p>
     <input id="email" type="email" placeholder="Email address">
@@ -92,6 +107,26 @@
     <p id="authMessage"></p>
   </section>
 
+  <section class="panel hidden" id="geofencePanel">
+  <h2>My Geofences</h2>
+  <p class="muted">
+    Create a boundary around your current location. Tracking must be active
+    for entry and exit checks.
+  </p>
+
+  <input id="fenceName" type="text"
+         placeholder="e.g. My Home">
+
+  <label for="fenceRadius">Boundary radius (metres)</label>
+  <input id="fenceRadius" type="number"
+         min="50" max="5000" value="200">
+
+  <button class="primary" id="addFenceBtn">
+    Save Current Location as Geofence
+  </button>
+
+  <div id="geofenceList">No geofences loaded.</div>
+</section>
   <section class="panel hidden" id="trackerPanel">
     <h2>Tracking Dashboard</h2>
     <p>Signed in as: <strong id="userEmail"></strong></p>
@@ -129,9 +164,17 @@
   } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 
   import {
-    getFirestore, collection, addDoc, getDocs,
-    query, orderBy, limit, serverTimestamp
-  } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+  getFirestore,
+  collection,
+  addDoc,
+  getDocs,
+  query,
+  orderBy,
+  limit,
+  serverTimestamp,
+  deleteDoc,
+  doc
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
   // Replace these example values with your Firebase web app configuration.
   const firebaseConfig = {
@@ -154,6 +197,11 @@
   let watchId = null;
   let lastSavedAt = 0;
 
+  let latestPosition = null;
+  let geofences = [];
+  let fenceCircles = [];
+  let fenceStates = {};
+  
   function showMessage(message, isError = false) {
     $("authMessage").textContent = message;
     $("authMessage").style.color = isError ? "#bd3030" : "#16834a";
@@ -200,6 +248,12 @@
     $("mapPanel").classList.toggle("hidden", !signedIn);
     $("historyPanel").classList.toggle("hidden", !signedIn);
 
+    $("geofencePanel").classList.toggle("hidden", !signedIn);
+
+if (user) {
+  loadGeofences();
+}
+
     if (user) {
       $("userEmail").textContent = user.email;
       showMap();
@@ -224,6 +278,13 @@
         const latitude = position.coords.latitude;
         const longitude = position.coords.longitude;
         const accuracy = position.coords.accuracy;
+
+        latestPosition = {
+  latitude,
+  longitude
+};
+
+checkGeofences(latitude, longitude);
 
         showMap();
         map.setView([latitude, longitude], 16);
@@ -325,6 +386,205 @@
   }
 
   $("historyBtn").addEventListener("click", loadHistory);
+
+  
+// Calculate distance between two GPS coordinates in metres.
+function distanceMetres(lat1, lon1, lat2, lon2) {
+  const earthRadius = 6371000;
+  const toRad = degrees => degrees * Math.PI / 180;
+
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) *
+    Math.cos(toRad(lat2)) *
+    Math.sin(dLon / 2) ** 2;
+
+  return earthRadius * 2 *
+    Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// Load the user's private geofences.
+async function loadGeofences() {
+  if (!auth.currentUser) return;
+
+  try {
+    const ref = collection(
+      db, "users", auth.currentUser.uid, "geofences"
+    );
+
+    const snapshot = await getDocs(ref);
+
+    geofences = snapshot.docs.map(item => ({
+      id: item.id,
+      ...item.data()
+    }));
+
+    fenceStates = {};
+    drawGeofences();
+    renderGeofences();
+  } catch (error) {
+    $("geofenceList").textContent =
+      "Could not load geofences: " + error.message;
+  }
+}
+
+// Draw the boundaries on the map.
+function drawGeofences() {
+  if (!map) return;
+
+  fenceCircles.forEach(circle => map.removeLayer(circle));
+  fenceCircles = [];
+
+  geofences.filter(fence => fence.active).forEach(fence => {
+    const circle = L.circle(
+      [fence.latitude, fence.longitude],
+      {
+        radius: fence.radius,
+        color: "#1473e6",
+        fillOpacity: 0.12
+      }
+    ).addTo(map);
+
+    circle.bindPopup(
+      `${fence.name} — ${fence.radius} metres`
+    );
+
+    fenceCircles.push(circle);
+  });
+}
+
+// Display saved boundaries.
+function renderGeofences() {
+  const list = $("geofenceList");
+  list.replaceChildren();
+
+  if (!geofences.length) {
+    list.textContent = "No geofences saved yet.";
+    return;
+  }
+
+  geofences.forEach(fence => {
+    const item = document.createElement("div");
+    item.className = "fence-item";
+
+    const title = document.createElement("strong");
+    title.textContent = fence.name;
+
+    const details = document.createElement("p");
+    details.textContent =
+      `${fence.radius} metres · ` +
+      (fence.active ? "Active" : "Inactive");
+
+    const remove = document.createElement("button");
+    remove.className = "danger";
+    remove.textContent = "Delete";
+    remove.addEventListener("click", async () => {
+      if (!confirm(`Delete ${fence.name}?`)) return;
+
+      try {
+        await deleteDoc(doc(
+          db, "users", auth.currentUser.uid,
+          "geofences", fence.id
+        ));
+
+        await loadGeofences();
+      } catch (error) {
+        alert("Could not delete geofence: " + error.message);
+      }
+    });
+
+    item.append(title, details, remove);
+    list.appendChild(item);
+  });
+}
+
+// Save the phone's current location as a boundary.
+$("addFenceBtn").addEventListener("click", async () => {
+  if (!auth.currentUser) return;
+
+  if (!latestPosition) {
+    alert("Start Tracking first so your current location is available.");
+    return;
+  }
+
+  const name = $("fenceName").value.trim();
+  const radius = Number($("fenceRadius").value);
+
+  if (!name) {
+    alert("Enter a name for your geofence.");
+    return;
+  }
+
+  if (!Number.isFinite(radius) || radius < 50 || radius > 5000) {
+    alert("Radius must be between 50 and 5000 metres.");
+    return;
+  }
+
+  try {
+    const ref = collection(
+      db, "users", auth.currentUser.uid, "geofences"
+    );
+
+    await addDoc(ref, {
+      name,
+      latitude: latestPosition.latitude,
+      longitude: latestPosition.longitude,
+      radius,
+      active: true,
+      createdAt: serverTimestamp()
+    });
+
+    $("fenceName").value = "";
+    await loadGeofences();
+
+    if ("Notification" in window &&
+        Notification.permission === "default") {
+      await Notification.requestPermission();
+    }
+
+    alert("Geofence saved successfully.");
+  } catch (error) {
+    alert("Could not save geofence: " + error.message);
+  }
+});
+
+// Check whether the phone has entered or left a boundary.
+function checkGeofences(latitude, longitude) {
+  geofences.filter(fence => fence.active).forEach(fence => {
+    const distance = distanceMetres(
+      latitude, longitude,
+      fence.latitude, fence.longitude
+    );
+
+    const inside = distance <= fence.radius;
+    const previous = fenceStates[fence.id];
+
+    if (previous === undefined) {
+      fenceStates[fence.id] = inside;
+      return;
+    }
+
+    if (inside !== previous) {
+      fenceStates[fence.id] = inside;
+
+      const message = inside
+        ? `Your phone entered ${fence.name}.`
+        : `Your phone left ${fence.name}.`;
+
+      $("status").textContent = message;
+
+      if ("Notification" in window &&
+          Notification.permission === "granted") {
+        new Notification("JohnTech Phone Tracker", {
+          body: message
+        });
+      }
+    }
+  });
+}
 </script>
 </body>
 </html>
